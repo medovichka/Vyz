@@ -1,0 +1,653 @@
+\documentclass[14pt,a4paper]{extarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+\usepackage[left=30mm,right=15mm,top=20mm,bottom=20mm]{geometry}
+\usepackage{setspace}
+\usepackage{indentfirst}
+\usepackage{titlesec}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{listings}
+\usepackage{fancyvrb}
+
+\onehalfspacing
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{2pt}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{leftmargin=1.5cm, itemsep=2pt, topsep=3pt}
+\setlist[enumerate]{leftmargin=1.5cm, itemsep=2pt, topsep=3pt}
+
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\titleformat{\subsubsection}{\normalfont\normalsize\bfseries}{\thesubsubsection.}{0.5em}{}
+\titlespacing*{\subsubsection}{0pt}{8pt}{3pt}
+
+\newcolumntype{Y}{>{\centering\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\captionsetup{labelsep=endash, justification=centering, font=small}
+\graphicspath{{assets-43koles/}{screenshots/}}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  framerule=0.3pt,
+  rulecolor=\color{gray!60},
+  backgroundcolor=\color{gray!5},
+  keepspaces=true,
+  showstringspaces=false,
+  tabsize=2,
+  xleftmargin=0.4cm,
+  xrightmargin=0.2cm,
+}
+
+\newcommand{\shot}[2]{%
+  \IfFileExists{screenshots/#1}%
+    {\includegraphics[width=\linewidth]{screenshots/#1}}%
+    {\fbox{\parbox[c][58mm][c]{0.94\linewidth}{\centering\small
+      \textbf{Место для скриншота}\\ #2\\[2mm]
+      \texttt{screenshots/#1}}}}%
+}
+
+\begin{document}
+
+% ==================== ТИТУЛЬНЫЙ ЛИСТ ====================
+\begin{titlepage}
+\centering
+МИНИСТЕРСТВО НАУКИ И ВЫСШЕГО ОБРАЗОВАНИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ\\
+ФЕДЕРАЛЬНОЕ ГОСУДАРСТВЕННОЕ БЮДЖЕТНОЕ ОБРАЗОВАТЕЛЬНОЕ УЧРЕЖДЕНИЕ\\
+ВЫСШЕГО ОБРАЗОВАНИЯ\\
+«ВЯТСКИЙ ГОСУДАРСТВЕННЫЙ УНИВЕРСИТЕТ»\\[3mm]
+Институт математики и информационных систем\\
+Факультет автоматики и вычислительной техники\\
+Кафедра электронных вычислительных машин
+\vfill
+{\large\bfseries Отчёт по лабораторной работе №~4}\\[3mm]
+по дисциплине «Разработка WEB-приложений»\\[3mm]
+{\large\bfseries Реализация веб-приложения\\ «43Колеса»}
+\vfill
+\begin{flushright}
+Выполнил студент гр.~ИВТб-3301-05-00 \hfill /Ковальский~И.~И./\\[2mm]
+Проверил преподаватель кафедры ЭВМ \hfill /Самоделкин~П.~А./
+\end{flushright}
+\vfill
+Киров\\2026
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ==================== 1 ====================
+\section{Цель работы}
+
+Реализовать веб-приложение «43Колеса»: серверную часть с REST API и базой данных, клиентское одностраничное приложение, контейнерное окружение, средства проверки и документацию запуска. Подтвердить работоспособность основных сценариев и соответствие реализации проектным решениям лабораторной работы №~3.
+
+\section{Задачи}
+
+\begin{itemize}
+  \item реализовать серверную часть на FastAPI: доменные модули, доступ к PostgreSQL/PostGIS, аутентификацию, фоновые задачи и миграции;
+  \item реализовать клиентскую часть на SolidJS: афишу, карту, карточку события, регистрацию, маршрут, профиль, кабинет организатора и модерацию;
+  \item обеспечить безопасность: хеширование паролей, JWT, refresh-сессии, CSRF, ограничение частоты запросов, проверку прав на ресурс, санитизацию HTML;
+  \item подготовить контейнерное окружение: PostgreSQL/PostGIS, Valkey, Valhalla,
+        tileserver-gl, API, worker, scheduler;
+  \item настроить проксирование Caddy за общим Traefik и развёртывание на VDS;
+  \item написать и выполнить автоматические проверки, зафиксировать результаты;
+  \item подготовить README и инструкции локального запуска и развёртывания.
+\end{itemize}
+
+% ==================== 3 ====================
+\section{Ход работы}
+
+\subsection{Назначение приложения}
+
+«43Колеса» — информационная система для сопровождения велосипедных мероприятий Кировской области. Спортсмен находит событие в календаре или на карте, изучает маршрут, погоду и условия, подаёт заявку и следит за результатами. Организатор создаёт событие, готовит дистанции и GPX-трек, ведёт заявки, публикует объявления, импортирует протокол и получает стартовую ведомость. Модератор проверяет события и заявки на роль организатора, администратор управляет пользователями и видит аудит.
+
+Ключевое отличие от обычного календаря~--- полный жизненный цикл мероприятия: от черновика и проверки до протокола, архива и многолетней статистики участника. Поэтому в системе связаны афиша, карта, регистрация, результаты и личный кабинет.
+
+\subsection{Стек технологий}
+
+\begin{table}[H]
+\centering
+\caption{Технологический стек}
+\label{tab:stack}
+\small
+\begin{tabularx}{\textwidth}{@{}L{3.3cm}Y@{}}
+\toprule
+Слой & Технологии и назначение \\
+\midrule
+Серверный язык & Python 3.12; асинхронный код, аннотации типов, Pydantic v2 \\
+Web-фреймворк & FastAPI, Uvicorn; OpenAPI и Swagger UI, dependency injection, RFC~9457 для ошибок \\
+Доступ к данным & SQLAlchemy 2 (async), asyncpg, сырые SQL-миграции; PostgreSQL 16 + PostGIS \\
+Кэш и очередь & Valkey 8 (Redis-совместимый): кэш, rate limit, pub/sub для SSE, брокер TaskIQ \\
+Фоновые задачи & TaskIQ worker и scheduler: доставка уведомлений, напоминания, прогрев погоды, очистка \\
+Аутентификация & argon2id для паролей, JWT HS256 с \texttt{kid} и ротацией ключей, refresh-cookie, CSRF double-submit \\
+Клиент & SolidJS, TypeScript, Vite; сигналы вместо React-хуков, ленивые чанки страниц \\
+Маршрутизация и данные & @solidjs/router, TanStack Query (solid-query), Valibot \\
+Карта и графики & MapLibre GL (WebGL), uPlot (профиль высот), GeoJSON \\
+UI и доступность & Tailwind с CSS-переменными, Kobalte, собственный UI-кит, WCAG~AA \\
+Геосервисы & Valhalla (маршруты, map matching), tileserver-gl + MBTiles (тайлы Киров +~7~км) \\
+Контейнеры и прокси & Docker Compose, Caddy, общий Traefik с Let's Encrypt \\
+Проверки & pytest (unit), node:test, tsc, esbuild, ruff, mypy \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Стек выбран под задачу: асинхронный FastAPI хорошо работает с большим числом коротких запросов и внешними геосервисами; SolidJS даёт малый стартовый бандл и точную реактивность без виртуального DOM; MapLibre GL рендерит векторные тайлы через WebGL и не зависит от публичных картографических сервисов.
+
+\subsection{Структура проекта}
+
+Репозиторий разделён на серверную часть, клиентскую часть, инфраструктурные скрипты и документацию. В корне лежат \texttt{docker-\allowbreak compose.yml}, \texttt{Caddyfile}, мастер-документ \texttt{ConsensualCondensation.md} и карта проекта \texttt{MAP\_*.md}.
+
+\begin{Verbatim}[fontsize=\scriptsize]
+43koles/
+|- backend/
+|  |- app/
+|  |  |- core/          конфиг, БД, безопасность, кэш, ошибки, метрики
+|  |  |- geo/           GPX, высоты, хаверсин, упрощение, окна ACP
+|  |  |- integrations/  Valhalla, Open-Meteo, SMTP, VK
+|  |  |- modules/       auth, users, events, routes, routing,
+|  |  |                 registrations, results, weather,
+|  |  |                 notifications, admin, files
+|  |  |- workers/       TaskIQ: broker и задачи
+|  |  `- main.py        create_app, middleware, роутеры
+|  |- migrations/       SQL-схема и тонкие alembic-ревизии
+|  |- tests/            unit, integration, contract
+|  `- cli.py            служебные команды
+|- frontend/
+|  |- src/app/          оболочка, роутинг, guards, тема
+|  |- src/shared/       API-клиент, типы, UI-кит, утилиты
+|  |- src/features/     доменные блоки (афиша, карта, маршрут…)
+|  |- src/pages/        страницы маршрутов
+|  `- tests/            node:test
+|- scripts/             12 скриптов запуска и подготовки карты
+|- data/                тайлы и граф Valhalla (не в git)
+|- docker-compose.yml   стек из 9 сервисов
+|- Caddyfile            SPA и reverse proxy
+`- README.md            описание и быстрый старт
+\end{Verbatim}
+
+\begin{table}[H]
+\centering
+\caption{Назначение основных каталогов}
+\label{tab:dirs}
+\small
+\begin{tabularx}{\textwidth}{@{}L{4.4cm}Y@{}}
+\toprule
+Каталог & Назначение \\
+\midrule
+\texttt{backend/app/core} & Инфраструктурное ядро: настройки, подключение к БД, безопасность, кэш, логи, метрики, курсорная пагинация \\
+\texttt{backend/\allowbreak app/\allowbreak modules} & Домены: router (HTTP), service (сценарий), domain/logic (чистые правила), repository (SQL), schemas (контракт) \\
+\texttt{backend/app/geo} & Чистая геометрия без I/O: разбор GPX, профиль высот, гистерезис, окна бреветов \\
+\texttt{backend/\allowbreak app/\allowbreak integrations} & Адаптеры внешнего мира: Valhalla, Open-Meteo, SMTP, VK, файловое хранилище \\
+\texttt{backend/\allowbreak migrations} & SQL-схема (22 таблицы) и alembic-обёртки; изменения только вперёд \\
+\texttt{frontend/\allowbreak src/\allowbreak features} & Доменные компоненты и хуки: афиша, карта, регистрация, результаты, редактор маршрута \\
+\texttt{frontend/\allowbreak src/\allowbreak pages} & Маршруты приложения: главная, архив, событие, профиль, организатор, админка, auth \\
+\texttt{scripts} & \texttt{up.sh}, \texttt{deploy.sh}, подготовка тайлов, Valhalla, локальная PostgreSQL \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Настройка рабочего окружения}
+
+Для контейнерного запуска требуются Docker с Compose, Node.js $\ge$~22 для сборки SPA и свободные порты 80/443 на хосте Traefik. Для запуска без Docker нужны Python 3.12, PostgreSQL 16 с PostGIS и Valkey. Valhalla и tileserver-gl можно поднять отдельно через podman.
+
+Секреты хранятся в \texttt{backend/.env}, шаблон~--- \texttt{backend/\allowbreak .env.example}. В git попадает только шаблон. Любая переменная \texttt{K43\_<NAME>} может быть прочитана из файла через \texttt{K43\_<NAME>\_FILE}, что удобно для Docker secrets.
+
+\begin{table}[H]
+\centering
+\caption{Основные переменные окружения}
+\label{tab:env}
+\small
+\begin{tabularx}{\textwidth}{@{}L{5.2cm}Y@{}}
+\toprule
+Переменная & Назначение \\
+\midrule
+\texttt{K43\_ENV} & Режим: \texttt{dev} или \texttt{prod} \\
+\texttt{K43\_\allowbreak DATABASE\_\allowbreak URL} & Асинхронный URL PostgreSQL, например \texttt{postgresql+asyncpg:/\allowbreak /\allowbreak \ldots} \\
+\texttt{K43\_VALKEY\_URL} & Адрес Valkey для кэша, rate limit и брокера \\
+\texttt{K43\_JWT\_SECRET} & Секрет подписи JWT, не короче 32 байт \\
+\texttt{K43\_JWT\_KID}, \texttt{K43\_\allowbreak JWT\_\allowbreak PREVIOUS\_\allowbreak KEYS} & Идентификатор ключа и предыдущие ключи для ротации \\
+\texttt{K43\_\allowbreak PUBLIC\_\allowbreak BASE\_\allowbreak URL} & Публичный адрес для ссылок в письмах и календаре \\
+\texttt{K43\_SMTP\_*}, \texttt{K43\_VK\_*} & Почта и интеграция с VK \\
+\texttt{K43\_\allowbreak ROUTING\_\allowbreak BOUNDS} & Границы области обслуживания маршрутизации \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Базовый запуск:
+
+\begin{Verbatim}[fontsize=\scriptsize]
+cp backend/.env.example backend/.env
+./scripts/up.sh --with-admin
+\end{Verbatim}
+
+Скрипт \texttt{up.sh} идемпотентен: проверяет карту, поднимает Valhalla, применяет миграции, собирает SPA и запускает контейнеры. Для повторного запуска без пересборки используется \texttt{./\allowbreak scripts/\allowbreak deploy.sh --no-build}. После \texttt{git pull} обязательно выполняется \texttt{./\allowbreak scripts/\allowbreak deploy.sh}: контейнер \texttt{proxy} монтирует готовый \texttt{frontend/dist}, а не собирает его.
+
+\subsection{Документация README}
+
+В корне репозитория размещён \texttt{README.md}. Он содержит название и назначение проекта, стек, требования, быстрый старт, структуру каталогов, переменные окружения, команды проверок и ссылки на подробную документацию. Отдельно описаны \texttt{RUN\_LOCAL.md} (запуск без Docker) и \texttt{README\_\allowbreak LOCAL\_\allowbreak VALHALLA.md} (локальная маршрутизация через podman).
+
+Быстрый старт из README:
+
+\begin{Verbatim}[fontsize=\scriptsize]
+git clone https://github.com/medovichka/43koles.git
+cd 43koles
+cp backend/.env.example backend/.env
+./scripts/up.sh --with-admin
+\end{Verbatim}
+
+Проверки из README:
+
+\begin{Verbatim}[fontsize=\scriptsize]
+cd backend && .venv/bin/python -m pytest tests/unit -q
+cd frontend && npm test
+cd frontend && npm run typecheck && npm run build
+\end{Verbatim}
+
+README не заменяет мастер-документ: требования и архитектура ведутся в \texttt{ConsensualCondensation.md}, а карта кода~--- в \texttt{MAP\_INDEX.md}, \texttt{MAP\_BACKEND.md}, \texttt{MAP\_FRONTEND.md}, \texttt{MAP\_INFRA.md}. Такое разделение помогает не превращать README в устаревающую копию спецификации.
+
+\subsection{Реализация серверной части}
+
+\subsubsection{Архитектура и слои}
+
+Серверная часть~--- модульный монолит. Каждый домен в отдельном каталоге \texttt{app/modules/} имеет одинаковый набор слоёв: \texttt{router.py} принимает HTTP-запрос, \texttt{service.py} выполняет сценарий и транзакцию, \texttt{domain.py} или \texttt{logic.py} содержит чистые правила, \texttt{repository.py} работает с SQL, \texttt{schemas.py} описывает контракт Pydantic. Правило зависимостей простое: router не содержит бизнес-логики, repository не знает про HTTP, чистые правила не ходят в базу. Благодаря этому правила тестируются без PostgreSQL и сети.
+
+\begin{Verbatim}[fontsize=\scriptsize]
+app/
+|- main.py            create_app(), middleware, include_routers()
+|- api_deps.py        сессия, пользователь, роли, кэш, IP
+|- core/              config, db, security, rate_limit, errors,
+|                     problem, pagination, audit, metrics
+|- modules/
+|  |- auth/           router, service, repository, schemas, mail
+|  |- users/          профиль, аватар, статистика
+|  |- events/         domain, filters, policies, service, repository
+|  |- routes/         GPX, GeoJSON, профиль, окна ACP
+|  |- routing/        прокси Valhalla и кэш
+|  |- registrations/  слоты, лист ожидания, CSV, календарь
+|  |- results/        CSV-импорт, матчинг, места, протокол
+|  |- weather/        прогноз, пороги, предупреждения
+|  |- notifications/  outbox, in-app, SSE, VK, e-mail
+|  |- admin/          модерация, пользователи, аудит
+|  `- files/          проверка magic bytes, WebP, дедупликация
+`- workers/           TaskIQ: broker, tasks
+\end{Verbatim}
+
+\subsubsection{Точка входа и зависимости}
+
+\texttt{create\_app()} настраивает JSON-логи, стоимость argon2, подключение к Valkey, middleware ограничения размера тела и контекста запроса, обработчики ошибок, роутеры и OpenAPI. Роутеры подключаются динамически: если модуль ещё не реализован, приложение не падает. Документация доступна по \texttt{/api/docs}, схема~--- по \texttt{/api/openapi.json}.
+
+\begin{Verbatim}[frame=single,fontsize=\footnotesize,rulecolor=\color{gray!60},formatcom=\color{black!85}]
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="43Колеса API",
+        version="1.0",
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+        redirect_slashes=False,
+    )
+    app.add_middleware(BodySizeLimitMiddleware)
+    app.add_middleware(RequestContextMiddleware)
+    install_error_handlers(app)
+    include_routers(app, API_PREFIX)
+    return app
+\end{Verbatim}
+
+\texttt{redirect\_\allowbreak slashes=False} важен за TLS-прокси: иначе FastAPI отвечает редиректом на другой протокол, и браузер попадает в цикл. Все зависимости~--- сессия БД, текущий пользователь, роль, кэш, IP~--- собраны в \texttt{api\_deps.py}, а не размазаны по роутерам.
+
+\subsubsection{Доменные правила}
+
+Правила события вынесены в \texttt{events/domain.py}: автомат статусов, проверка редактирования, фазы, валидация дат, окно регистрации, архивный предикат. Это чистые функции, которые принимают данные и возвращают решение. HTTP-слой только переводит их результат в ответ.
+
+\begin{lstlisting}[language=Python]
+STATUSES = {"draft", "pending_review", "published", "rejected", "completed", "cancelled"}
+
+TRANSITIONS = {
+    "draft": {"pending_review"},
+    "pending_review": {"published", "rejected"},
+    "published": {"completed", "cancelled"},
+    "rejected": {"draft", "pending_review"},
+    "completed": set(),
+    "cancelled": set(),
+}
+\end{lstlisting}
+
+Права на ресурс описаны в \texttt{events/\allowbreak policies.py}. Владелец получает полный набор возможностей; соорганизатор~--- редактирование, заявки и результаты; хронометрист~--- только просмотр заявок и внесение результатов; администратор~--- модерацию, но не ведение кабинета организатора. Это осознанное ограничение: администратор не должен незаметно править чужие события.
+
+\begin{lstlisting}[language=Python]
+class Cap(StrEnum):
+    VIEW_PRIVATE = "view_private"
+    EDIT = "edit"
+    MANAGE_REGISTRATIONS = "manage_registrations"
+    VIEW_REGISTRATIONS = "view_registrations"
+    ENTER_RESULTS = "enter_results"
+    DELETE = "delete"
+    MANAGE_COLLABORATORS = "manage_collaborators"
+
+def capabilities(principal, organizer_id, collab_role):
+    if principal is None:
+        return frozenset()
+    if principal.is_admin:
+        return frozenset({Cap.VIEW_PRIVATE, Cap.VIEW_REGISTRATIONS})
+    if principal.id == organizer_id:
+        return frozenset(Cap)
+    ...
+\end{lstlisting}
+
+\subsubsection{Основные маршруты API}
+
+API версионировано префиксом \texttt{/api/v1}; служебные \texttt{/healthz}, \texttt{/readyz}, \texttt{/metrics} доступны только во внутренней сети. Списки используют курсорную пагинацию (\texttt{items}, \texttt{next\_cursor}, \texttt{has\_more}), а не offset: курсор устойчив к вставкам и не «съезжает» при новых событиях.
+
+\begin{table}[!htbp]
+\centering
+\caption{Основные группы маршрутов API}
+\label{tab:api}
+\small
+\begin{tabularx}{\textwidth}{@{}L{4.0cm}L{6.2cm}Y@{}}
+\toprule
+Группа & Примеры & Назначение \\
+\midrule
+Афиша & \texttt{GET /events}, \texttt{/events/map}, \texttt{/dictionaries} & Список с фильтрами, карта, справочники \\
+Событие & \texttt{GET /\allowbreak events/\allowbreak \{slug\}}, \texttt{/announcements}, \texttt{/calendar.ics} & Карточка, объявления, календарь \\
+Регистрация & \texttt{POST /\allowbreak events/\allowbreak \{id\}/\allowbreak registrations}, \texttt{DELETE .../me} & Заявка, отмена, лист ожидания \\
+Участники и результаты & \texttt{GET .../\allowbreak participants}, \texttt{.../results}, \texttt{.../protocol} & Списки, протоколы \\
+Маршруты & \texttt{GET /\allowbreak routes/\allowbreak \{id\}}, \texttt{/geojson}, \texttt{/elevation} & Трек, профиль, GPX \\
+Погода & \texttt{GET /\allowbreak events/\allowbreak \{id\}/\allowbreak weather} & Прогноз на окно события \\
+Профиль & \texttt{GET/\allowbreak PATCH /\allowbreak users/\allowbreak me}, \texttt{/users/me/stats} & Профиль и статистика \\
+Уведомления & \texttt{/\allowbreak users/\allowbreak me/\allowbreak notifications}, \texttt{/stream} & In-app, SSE, настройки \\
+Организатор & \texttt{/organizer/events}, заявки, импорт & Кабинет организатора \\
+Админ & \texttt{/admin/events}, \texttt{/admin/users}, \texttt{/admin/audit-log} & Модерация и аудит \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{База данных и миграции}
+
+Схема создаётся двумя SQL-миграциями: \texttt{0001\_schema.sql} (19 таблиц, PostGIS, сиды дисциплин и форматов) и \texttt{0002\_\allowbreak extensions\_\allowbreak v11.sql} (объявления, соорганизаторы, in-app уведомления). Alembic-ревизии~--- тонкие обёртки, которые вызывают \texttt{run\_sql\_file}; это позволяет держать DDL читаемым и не терять \texttt{\$\$}-блоки PostgreSQL. Откат первой миграции намеренно запрещён: изменения только вперёд.
+
+Геометрия хранится в PostGIS, а метрики маршрута (длина, набор, сброс, высоты, уклоны, покрытие) пересчитываются сервером. Клиент не может подменить метрики: он присылает трек, сервер сам считает производные значения. Это важно и для корректности, и для безопасности.
+
+\subsubsection{Фоновые задачи}
+
+TaskIQ worker и scheduler работают поверх Valkey. Задачи: доставка уведомлений из outbox с ретраями, напоминания о старте и протоколе, прогрев погоды и алерты, ежедневная очистка. Outbox пишется в той же транзакции, что и изменение события, поэтому уведомление не теряется при падении процесса между коммитом и отправкой.
+
+\subsection{Реализация клиентской части}
+
+\subsubsection{Оболочка и маршрутизация}
+
+Клиент~--- SPA на SolidJS. В \texttt{src/app} находятся провайдеры, роутер, guards и оболочка с шапкой, меню аккаунтов, SSE-подпиской на уведомления и тостами. Все страницы, кроме главной, загружаются лениво; тяжёлый движок карты вынесен в отдельный чанк \texttt{map-engine}. Главная страница входит в стартовый бандл, потому что это первый экран.
+
+Маршруты: \texttt{/} (афиша), \texttt{/archive}, \texttt{/events/:slug}, \texttt{/auth/*}, \texttt{/me}, \texttt{/organizer}, \texttt{/\allowbreak organizer/\allowbreak events/\allowbreak :id}, \texttt{/\allowbreak organizer/\allowbreak events/\allowbreak :id/\allowbreak route}, \texttt{/admin}, \texttt{*}. Guards проверяют роль один раз при переходе, а не реактивно на каждом рендере: это исключает циклы редиректов.
+
+\subsubsection{Слой API и сессия}
+
+Все запросы идут через один экземпляр клиента \texttt{shared/\allowbreak api/\allowbreak client.ts}. Он добавляет JSON-заголовки и CSRF-токен, при 401 один раз обновляет сессию через refresh-cookie, дедуплицирует параллельные refresh, повторяет исходный запрос и преобразует ответ RFC~9457 в \texttt{ApiError} с полями \texttt{status}, \texttt{code}, \texttt{errors[]}, \texttt{requestId}. Компоненты не работают с \texttt{fetch} напрямую.
+
+Access-токен хранится в памяти, refresh~--- в HttpOnly-cookie. Копия access-токена в \texttt{localStorage} используется только для выживания после F5 и не является источником истины: при загрузке клиент сначала пробует продлить токен, затем выполняет обычную ротацию. Такая схема уменьшает последствия XSS: получить refresh-cookie из JavaScript нельзя.
+
+\subsubsection{Афиша, карта и событие}
+
+Афиша хранит фильтры в URL, поэтому ссылку можно переслать, а перезагрузка не сбрасывает выбор. Список и карта используют одни и те же фильтры и одни и те же события. Карта~--- фасад \texttt{MapController} над MapLibre: снаружи координаты \texttt{[lat, lng]}, внутри~--- \texttt{[lng, lat]}. Перестановка выполняется только в \texttt{shared/\allowbreak lib/\allowbreak coords.ts} и на границе контроллера.
+
+Карточка события объединяет описание, дистанции, маршрут, участников, результаты, погоду и блок регистрации. Тяжёлые вкладки загружаются по требованию. Если событие не найдено или ещё не опубликовано, интерфейс показывает нейтральное состояние, не раскрывая существование черновика.
+
+\subsubsection{Маршрут и профиль высот}
+
+Редактор маршрута позволяет ставить точки, выбирать профиль (шоссе, МТБ, гравий), отменять и повторять действия, загружать GPX, сохранять черновик и публиковать маршрут. Запросы маршрутизации дебаунсятся, устаревшие ответы отменяются через \texttt{AbortController}: применяется только самый свежий результат. Профиль высот на uPlot синхронизирован с картой: наведение на график двигает курсор на треке, выделение диапазона подсвечивает участок.
+
+\subsubsection{Доступность и адаптивность}
+
+Интерфейс следует WCAG~AA: видимый фокус, пропуск навигации, подписи полей, \texttt{aria-invalid} и \texttt{aria-describedby} для ошибок, одна live-область на страницу, уважение \texttt{prefers-reduced-motion}. Контраст пар токенов проверяется тестами для тёмной и светлой тем. На мобильном список и карта переключаются, фильтры открываются в диалоге, таблицы прокручиваются с липкой шапкой, высота считается через \texttt{dvh}.
+
+\subsection{Реализация требований безопасности}
+
+\begin{table}[H]
+\centering
+\caption{Защита данных и управление доступом}
+\label{tab:security}
+\small
+\begin{tabularx}{\textwidth}{@{}L{3.2cm}Y L{2.4cm}@{}}
+\toprule
+Требование & Реализация & Состояние \\
+\midrule
+Аутентификация & Регистрация, вход, подтверждение почты, VK ID; пароль проверяется по хешу argon2id & Реализовано \\
+Пароли & argon2id с индивидуальной солью, пере-хеширование при смене параметров, словарь частых паролей и эвристики & Реализовано \\
+Сессии & Короткий access-JWT в памяти, refresh в HttpOnly-cookie, ротация с детекцией кражи, отзыв всех сессий & Реализовано \\
+CSRF & double-submit: \texttt{X-CSRF-Token} из cookie \texttt{kolesa\_csrf} + строгая проверка Origin & Реализовано \\
+Авторизация & Роли и политики ресурса; чужой черновик~--- 404; админ не редактирует события & Реализовано \\
+Ограничение частоты & Скользящее окно в Valkey, отдельный throttle для входа, fail-open при недоступности кэша & Реализовано \\
+Целостность & Первичные и внешние ключи, уникальные пары, транзакции, optimistic-проверки & Реализовано \\
+Аудит & \texttt{audit\_log} для модерации и админ-действий, JSON-логи с redaction & Реализовано \\
+Удаление данных & Удаление аккаунта и аватара, каскадные связи; юридическая процедура требует регламента & Частично \\
+Передача & TLS на Traefik, HSTS в standalone-варианте, security-заголовки Caddy & Реализовано \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Защита от типовых уязвимостей}
+
+\textbf{SQL-инъекции.} Запросы строятся через SQLAlchemy с bind-параметрами. Фильтры афиши собираются только из статических фрагментов и значений-параметров; тест \texttt{test\_\allowbreak events\_\allowbreak filters.py} проверяет, что пользовательские строки не попадают в текст SQL.
+
+\textbf{XSS.} Описание события хранится в Markdown и преобразуется на сервере: сырой HTML выключен в парсере, результат дополнительно проходит белый список nh3. На клиенте нет небезопасной вставки пользовательского HTML, кроме уже санитизированного \texttt{description\_html}.
+
+\textbf{CSRF.} Access-токен передаётся в заголовке, а cookie-эндпоинты (\texttt{refresh}, \texttt{logout}) требуют double-submit CSRF и проверку Origin. Простая сторонняя форма не может прочитать cookie и подставить заголовок.
+
+\textbf{IDOR.} Доступ к событию, заявке, маршруту и результату проверяется по политике ресурса, а не только по роли. Знание UUID не даёт прав. Тесты \texttt{test\_\allowbreak events\_\allowbreak domain.py} покрывают матрицу возможностей и запрет на чужие черновики.
+
+\textbf{Загрузка файлов.} Тип определяется по magic bytes, а не по расширению; изображения перекодируются в WebP без метаданных, GPX и CSV проходят лимиты размера и структуры. Имя файла не используется как путь.
+
+\textbf{Ограничение размера и частоты.} Middleware ограничивает тело запроса, Caddy~--- заголовки и таймауты, Valkey~--- частоту попыток входа. Публичные списки кэшируются с ETag, но персональные данные не кэшируются.
+
+\subsection{Контейнеризация}
+
+Стек описан в \texttt{docker-compose.yml} и включает девять сервисов. Наружу публикуется только общий Traefik; API, база, кэш и Valhalla доступны только внутри сети.
+
+\begin{table}[H]
+\centering
+\caption{Сервисы Docker Compose}
+\label{tab:compose}
+\small
+\begin{tabularx}{\textwidth}{@{}L{2.2cm}L{5.0cm}Y@{}}
+\toprule
+Сервис & Образ или команда & Роль \\
+\midrule
+\texttt{db} & \texttt{postgis/\allowbreak postgis:16-3.4} & PostgreSQL + PostGIS, том \texttt{pgdata} \\
+\texttt{cache} & \texttt{valkey/\allowbreak valkey:8-alpine} & Кэш, rate limit, pub/sub, брокер TaskIQ \\
+\texttt{valhalla} & \texttt{gis-ops/valhalla} & Маршрутизация и map matching, граф в \texttt{data/valhalla} \\
+\texttt{tiles} & \texttt{maptiler/\allowbreak tileserver-gl:v4.10.0} & Векторные тайлы и стили, том \texttt{data/tiles} \\
+\texttt{migrate} & \texttt{alembic upgrade head} & Одноразовое применение миграций \\
+\texttt{api} & \texttt{uvicorn app.main:app} & HTTP API, два worker-процесса \\
+\texttt{worker} & \texttt{taskiq worker} & Доставка уведомлений и фоновые задачи \\
+\texttt{scheduler} & \texttt{taskiq scheduler} & Расписание напоминаний и прогрева \\
+\texttt{proxy} & \texttt{caddy:latest} & SPA, \texttt{/api}, \texttt{/files}, \texttt{/tiles}, \texttt{/fonts}, SSE \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Caddy работает с \texttt{auto\_https off} и слушает \texttt{:80}: TLS терминирует общий Traefik, который выпускает сертификат Let's Encrypt. В репозитории есть резервный \texttt{Caddyfile.standalone} для случая, когда Traefik нет; смешивать два варианта нельзя~--- получится цикл редиректов.
+
+\begin{Verbatim}[frame=single,fontsize=\footnotesize,rulecolor=\color{gray!60},formatcom=\color{black!85}]
+# Обновление кода и пересборка SPA + контейнеров
+git pull
+./scripts/deploy.sh
+
+# Только перезапуск, без сборки
+./scripts/deploy.sh --no-build
+
+# Диагностика
+docker compose logs -f api worker scheduler proxy
+docker compose run --rm api python cli.py check-health
+\end{Verbatim}
+
+Данные карты не коммитятся: \texttt{data/*} игнорируется, кроме конфига и стилей tileserver-gl. Тайлы и граф воспроизводятся скриптами \texttt{setup-map.sh}, \texttt{build-tiles.sh}, \texttt{init-valhalla.sh}. Это уменьшает репозиторий и не превращает git в файлохранилище.
+
+\subsection{Тестирование}
+
+Проверки разделены на модульные, статические и сборочные. Модульные тесты не требуют базы и сети: они проверяют чистую логику. Статические проверки~--- типы, линтер, синтаксис. Сборочные~--- production-сборка SPA и бюджет бандла.
+
+\begin{table}[H]
+\centering
+\caption{Результаты автоматических проверок}
+\label{tab:tests}
+\small
+\begin{tabularx}{\textwidth}{@{}L{4.8cm}L{4.2cm}Y@{}}
+\toprule
+Проверка & Команда & Результат \\
+\midrule
+Модульные тесты backend & \texttt{pytest tests/\allowbreak unit -q} & 209 пройдено, 0 ошибок \\
+Модульные тесты frontend & \texttt{npm test} & 71 пройдено, 0 ошибок \\
+Типы frontend & \texttt{npm run typecheck} & Без ошибок \\
+Сборка frontend & \texttt{npm run build} & Успешно, 24 ленивых чанка \\
+Бюджет бандла & \texttt{npm run size} & 89{,}5 КБ gzip при лимите 150 КБ \\
+Синтаксис TS/TSX & \texttt{npm run check} & Без ошибок \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{Verbatim}[fontsize=\scriptsize]
+$ cd backend && .venv/bin/python -m pytest tests/unit -q
+209 passed in 0.98s
+
+$ cd frontend && npm test
+tests 71
+pass 71
+fail 0
+
+$ cd frontend && npm run size
+ИТОГО стартовый JS: 89.5 КБ gzip (лимит 150 КБ)
+Ленивые чанки: 24
+\end{Verbatim}
+
+Примеры проверяемой логики: автомат статусов события и матрица прав; запрет инъекций в фильтрах; разбор GPX с защитой от XXE и скачков; профиль высот с гистерезисом; окна ACP; импорт протокола с кодировками cp1251/UTF-8, нечётким сопоставлением и ничьими; шаблоны уведомлений; курсорная пагинация; CSRF и JWT.
+
+Отдельно проверяется доступность: контраст токенов для двух тем, липкие заголовки таблиц, \texttt{prefers-reduced-motion}, отсутствие жёстко заданных цветов и \texttt{dark:}-классов. Тест стилей не даёт правилам доступности молча «выпасть» из сборки.
+
+Интеграционные и контрактные каталоги пока являются пакетами без тестов: сквозные сценарии с PostgreSQL, Valkey и Valhalla выполняются вручную на стенде. Это ограничение зафиксировано явно, чтобы успешный unit-прогон не выдавался за полную проверку системы.
+
+\subsection{Иллюстрации работающего приложения}
+
+Ниже приведены основные экраны. Для воспроизведения достаточно локального стенда с тестовыми данными; проектные прототипы из лабораторной №~3 не являются доказательством работы серверных сценариев.
+
+\begin{figure}[H]
+\centering
+\shot{home.png}{главная страница: афиша и карта}
+\caption{Афиша событий}
+\label{fig:l4-home}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\shot{event.png}{карточка события: описание, регистрация, погода}
+\caption{Карточка события}
+\label{fig:l4-event}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\shot{route.png}{вкладка маршрута: карта, профиль высот, покрытие}
+\caption{Маршрут и профиль высот}
+\label{fig:l4-route}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\shot{organizer.png}{кабинет организатора: события, заявки, импорт протокола}
+\caption{Кабинет организатора}
+\label{fig:l4-organizer}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\shot{admin.png}{панель модератора: очередь событий}
+\caption{Панель модератора}
+\label{fig:l4-admin}
+\end{figure}
+
+\subsection{Подготовка к внешнему развёртыванию}
+
+Проект рассчитан на VDS с Docker. Внешний контур: общий Traefik на 80/443, который терминирует TLS и передаёт HTTP в Caddy проекта. База, Valkey и Valhalla не публикуются наружу. Домен и сертификат Let's Encrypt настраиваются в Traefik; Caddy отвечает только за маршрутизацию SPA и API.
+
+Порядок развёртывания:
+
+\begin{enumerate}
+  \item установить Docker и Compose, создать пользователя для деплоя;
+  \item клонировать репозиторий и заполнить \texttt{backend/.env} отдельными секретами (JWT, SMTP, VK);
+  \item подготовить карту: \texttt{./\allowbreak scripts/\allowbreak setup-map.sh} и \texttt{./\allowbreak scripts/\allowbreak init-valhalla.sh};
+  \item выполнить \texttt{./\allowbreak scripts/\allowbreak up.sh --with-admin};
+  \item подключить домен к Traefik, проверить выпуск сертификата и HTTPS;
+  \item проверить \texttt{/healthz}, \texttt{/readyz}, вход, регистрацию и публичную афишу с другого устройства;
+  \item настроить резервное копирование томов \texttt{pgdata} и \texttt{files\_data}, проверить восстановление.
+\end{enumerate}
+
+Для обновления используется \texttt{git pull} и \texttt{./\allowbreak scripts/\allowbreak deploy.sh}; только перезапуск~--- \texttt{--no-build}. После смены схемы обязательно применяются миграции. Секреты не коммитятся; при подозрении на утечку JWT-ключ ротируется, старые ключи остаются в \texttt{K43\_\allowbreak JWT\_\allowbreak PREVIOUS\_\allowbreak KEYS} до истечения refresh-сессий.
+
+\subsection{Ссылка на репозиторий}
+
+Исходный код: \url{https://github.com/medovichka/43koles}. Публичный адрес приложения: \url{https://43kolesa.vanek2006.ru}. В репозитории~--- серверная и клиентская части, миграции, тесты, скрипты и документация; сгенерированные тайлы и секреты в git не входят.
+
+% ==================== 4 ====================
+\section{Ответы на контрольные вопросы}
+
+\subsection*{4.1. Назначение .gitignore}
+
+Файл перечисляет пути, которые Git не отслеживает: зависимости, результаты сборки, кэши, локальные базы, журналы, секреты. В проекте исключены \texttt{frontend/\allowbreak node\_modules}, \texttt{frontend/dist}, \texttt{backend/.venv}, \texttt{data/*} (кроме конфига тайлов), \texttt{*.env}, \texttt{*.mbtiles}, \texttt{*.pbf}. Исключение защищает от случайного коммита, но не удаляет файл из истории, если он уже туда попал: тогда нужна отдельная очистка истории и замена секрета.
+
+\subsection*{4.2. Обязательные разделы README}
+
+README должен содержать название и назначение, стек, требования, быстрый старт, структуру, переменные окружения, команды сборки и тестов, сведения о развёртывании и ссылки на подробную документацию. Быстрый старт проверяет воспроизводимость, а структура и ссылки помогают войти в проект. README не должен дублировать всю спецификацию: в «43Колесах» требования живут в \texttt{ConsensualCondensation.md}, а карта кода~--- в \texttt{MAP\_*.md}.
+
+\subsection*{4.3. Аутентификация и авторизация}
+
+Аутентификация отвечает на вопрос «кто это»: проверяет почту и пароль, подтверждение адреса, VK ID. Авторизация отвечает на вопрос «что разрешено»: роль, отношение к событию, состояние ресурса. В защищённом запросе сначала проверяется подпись и срок JWT, затем пользователь и его роль, затем политика конкретного ресурса. Роль сама по себе не даёт прав на чужой черновик.
+
+\subsection*{4.4. Хранение паролей}
+
+Пароли нельзя хранить в открытом виде или обратимо шифровать: при утечке базы злоумышленник получит исходные значения и сможет войти в другие сервисы, где пользователь повторил пароль. Применяется медленный алгоритм с солью~--- argon2id. Соль уникальна для каждой записи, параметры подбираются под сервер; при их изменении хеш пересчитывается после успешного входа. Открытый пароль существует только в памяти на время запроса.
+
+\subsection*{4.5. SQL-инъекция}
+
+Инъекция возникает, когда пользовательский ввод становится частью текста SQL и меняет смысл запроса. Защита~--- параметризация: структура запроса и значения передаются отдельно. В проекте SQLAlchemy использует bind-параметры, а фильтры афиши собираются из статических фрагментов; тест проверяет, что ввод не попадает в SQL. ORM не отменяет правило: ручная конкатенация в сыром SQL всё равно опасна.
+
+\subsection*{4.6. Валидация на клиенте и сервере}
+
+Клиентская валидация ускоряет обратную связь и снижает число неудачных запросов. Но клиентский код можно изменить, а API вызвать напрямую, поэтому сервер заново проверяет все ограничения: типы, длины, даты, права, квоты, состояние события. В проекте Pydantic-схемы и доменные функции~--- источник истины; клиентские правила Valibot лишь повторяют часть ограничений для удобства.
+
+\subsection*{4.7. Хранение данных контейнера}
+
+Записываемый слой контейнера живёт до удаления контейнера. При пересоздании он теряется, поэтому PostgreSQL хранит данные в именованном томе \texttt{pgdata}, а файлы~--- в \texttt{files\_data}. Том переживает пересоздание контейнера, но не заменяет резервные копии: том можно удалить командой \texttt{docker compose down -v}. Для критичных данных нужны регулярные дампы и проверка восстановления.
+
+\subsection*{4.8. Ограничение срока JWT}
+
+Срок задаётся полем \texttt{exp}; сервер проверяет его вместе с подписью. Короткий access-токен уменьшает окно использования похищенного токена. В проекте access-токен живёт минуты, refresh~--- дольше и хранится в HttpOnly-cookie; refresh ротируется, а повторное использование старого токена трактуется как кража и отзывает сессию. JWT-ключи можно ротировать через \texttt{kid} и список предыдущих ключей.
+
+\subsection*{4.9. Требования безопасности учебного проекта}
+
+В рамках задания реализованы идентификация и аутентификация, разграничение ролей, защита паролей, CSRF, ограничение частоты, проверка прав на ресурс, санитизация HTML, проверка загружаемых файлов, аудит и TLS. Отдельно оговорены границы: юридическое соответствие 152-ФЗ, полная процедура удаления персональных данных и пентест не подтверждаются только наличием кода. Для учебного проекта важно, что меры реализованы и проверяемы, а не декларированы.
+
+\subsection*{4.10. Модульное и интеграционное тестирование}
+
+Модульный тест проверяет отдельную функцию или модуль без реальной базы и сети: автомат статусов, матрицу прав, парсер GPX, расчёт мест. Интеграционный тест проверяет взаимодействие компонентов: HTTP API, PostgreSQL, Valkey, Valhalla. Он сложнее: нужно поднять окружение, применить миграции, создать данные и изолировать сценарии. В проекте 209 модульных тестов backend и 71 тест frontend выполняются быстро; сквозные сценарии пока проверяются вручную, а каталоги \texttt{tests/integration} и \texttt{tests/contract} оставлены заготовками.
+
+% ==================== 5 ====================
+\section{Вывод}
+
+В ходе лабораторной работы реализовано веб-приложение «43Колеса»: серверная часть на FastAPI с PostgreSQL/PostGIS, Valkey, TaskIQ и миграциями; клиентская часть на SolidJS с афишей, картой, карточкой события, регистрацией, маршрутом, профилем, кабинетом организатора и админкой; контейнерное окружение с Caddy и Traefik; документация запуска и карта проекта.
+
+Реализованы аутентификация на argon2id, JWT с ротацией ключей, refresh-сессии в HttpOnly-cookie, CSRF double-submit, ограничение частоты, проверка прав на ресурс, санитизация Markdown, проверка файлов по magic bytes и аудит действий. Автоматические проверки: 209 модульных тестов backend, 71 тест frontend, успешные типы, production-сборка и бюджет стартового бандла 89,5 КБ gzip.
+
+Ограничения зафиксированы явно: сквозные интеграционные тесты с реальными PostgreSQL, Valkey и Valhalla пока не автоматизированы, а юридические аспекты обработки персональных данных требуют отдельного регламента. Эти ограничения не отменяют работоспособность основных сценариев, но определяют следующий этап развития проекта.
+
+\end{document}
